@@ -1,0 +1,70 @@
+name: Generate AI video
+
+on:
+  workflow_dispatch:
+    inputs:
+      topic:
+        description: Topic or starting idea for the video
+        required: true
+        type: string
+      audience:
+        description: Intended audience
+        required: false
+        default: General audience
+        type: string
+      duration_seconds:
+        description: Target duration (30-180 seconds)
+        required: true
+        default: "45"
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  generate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    env:
+      TEXT_API_URL: ${{ vars.TEXT_API_URL }}
+      TEXT_API_KEY: ${{ secrets.TEXT_API_KEY }}
+      VIDEO_API_URL: ${{ vars.VIDEO_API_URL }}
+      VIDEO_API_KEY: ${{ secrets.VIDEO_API_KEY }}
+      VOICE_API_URL: ${{ vars.VOICE_API_URL }}
+      VOICE_API_KEY: ${{ secrets.VOICE_API_KEY }}
+      MUSIC_API_URL: ${{ vars.MUSIC_API_URL }}
+      MUSIC_API_KEY: ${{ secrets.MUSIC_API_KEY }}
+      API_TIMEOUT_SECONDS: ${{ vars.API_TIMEOUT_SECONDS || '300' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install FFmpeg
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes ffmpeg
+      - name: Run tests
+        run: python -m unittest discover -s tests -v
+      - name: Generate and render video
+        id: generate
+        env:
+          VIDEO_TOPIC: ${{ inputs.topic }}
+          VIDEO_AUDIENCE: ${{ inputs.audience }}
+          VIDEO_DURATION_SECONDS: ${{ inputs.duration_seconds }}
+          OUTPUT_DIR: artifacts/${{ github.run_id }}-${{ github.run_attempt }}
+        run: |
+          mkdir -p "$OUTPUT_DIR"
+          python -m ai_video_generator.cli \
+            --topic "$VIDEO_TOPIC" \
+            --audience "$VIDEO_AUDIENCE" \
+            --duration-seconds "$VIDEO_DURATION_SECONDS" \
+            --output-dir "$OUTPUT_DIR"
+      - name: Upload generated files
+        if: always() && steps.generate.outcome != 'skipped'
+        uses: actions/upload-artifact@v4
+        with:
+          name: generated-video-${{ github.run_id }}-${{ github.run_attempt }}
+          path: artifacts/${{ github.run_id }}-${{ github.run_attempt }}/
+          if-no-files-found: warn
+          retention-days: 14
